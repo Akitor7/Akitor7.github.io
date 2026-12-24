@@ -1,0 +1,57 @@
+name: Publier MEKANOVA V5 Web
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mekanova-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer les fichiers
+        uses: actions/checkout@v4
+      - name: Reconstituer et vérifier la version Web
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat mekanova-web.zip.part[0-9][0-9] > mekanova-web.zip
+          sha256sum --check mekanova-web.sha256
+          unzip -q mekanova-web.zip -d _site
+          test -s _site/index.html
+          test -s _site/scratch-gui-standalone.js
+          test -s _site/manifest.webmanifest
+          test -s _site/sw.js
+          python3 - <<'PY'
+          import json, pathlib
+          from urllib.parse import unquote
+          root = pathlib.Path("_site")
+          urls = json.loads((root / "offline-files.json").read_text())
+          missing = [url for url in urls if not (root / unquote(url).lstrip("/")).exists()]
+          assert not missing, missing
+          print(f"{len(urls)} ressources du cache vérifiées.")
+          PY
+      - name: Créer l’artefact statique
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Déployer vers GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
